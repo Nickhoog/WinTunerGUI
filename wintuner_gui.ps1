@@ -88,8 +88,28 @@ function Test-Connected {
     return $true
 }
 
+function Get-WinTunerState {
+    # Al geladen in huidige sessie?
+    if (Get-Module -Name WinTuner) { return 'loaded' }
+    # Commando's beschikbaar (bijv. via auto-load)?
+    if (Get-Command -Name 'Connect-WtWinTuner' -ErrorAction SilentlyContinue) { return 'loaded' }
+    # Vindbaar via standaard module-paden?
+    if (Get-Module -ListAvailable -Name WinTuner -ErrorAction SilentlyContinue) { return 'installed' }
+    # Handmatige padcontrole (dekt cross-PS-versie installaties: 5.1 vs 7.x)
+    $checkPaths = @(
+        (Join-Path $env:USERPROFILE 'Documents\PowerShell\Modules\WinTuner'),
+        (Join-Path $env:USERPROFILE 'Documents\WindowsPowerShell\Modules\WinTuner'),
+        (Join-Path $env:ProgramFiles 'PowerShell\Modules\WinTuner'),
+        (Join-Path $env:ProgramFiles 'WindowsPowerShell\Modules\WinTuner')
+    )
+    foreach ($p in $checkPaths) {
+        if (Test-Path $p -ErrorAction SilentlyContinue) { return 'installed' }
+    }
+    return 'missing'
+}
+
 function Test-WinTunerModule {
-    return [bool](Get-Module -ListAvailable -Name WinTuner -ErrorAction SilentlyContinue)
+    return (Get-WinTunerState) -ne 'missing'
 }
 
 function Invoke-WinTunerInstall {
@@ -135,6 +155,7 @@ function Invoke-WinTunerInstall {
     finally {
         $form.Cursor  = [System.Windows.Forms.Cursors]::Default
         $form.Enabled = $true
+        Update-WinTunerStatus
     }
 }
 
@@ -160,6 +181,28 @@ function Set-UiState {
         $lblStatus.ForeColor = $clrDanger
         $lblStatus.BackColor = [System.Drawing.Color]::FromArgb(250, 237, 237)
     }
+}
+
+function Update-WinTunerStatus {
+    $state = Get-WinTunerState
+    switch ($state) {
+        'loaded' {
+            $lblWinTunerStatus.Text      = '  WinTuner: geladen  [OK]'
+            $lblWinTunerStatus.ForeColor = $clrSuccess
+            $lblWinTunerStatus.BackColor = [System.Drawing.Color]::FromArgb(236, 247, 236)
+        }
+        'installed' {
+            $lblWinTunerStatus.Text      = '  WinTuner: gevonden, klik Import'
+            $lblWinTunerStatus.ForeColor = [System.Drawing.Color]::FromArgb(113, 70, 0)
+            $lblWinTunerStatus.BackColor = [System.Drawing.Color]::FromArgb(255, 246, 210)
+        }
+        'missing' {
+            $lblWinTunerStatus.Text      = '  WinTuner: NIET gevonden  [!]'
+            $lblWinTunerStatus.ForeColor = $clrDanger
+            $lblWinTunerStatus.BackColor = [System.Drawing.Color]::FromArgb(250, 237, 237)
+        }
+    }
+    Write-Log "WinTuner status: $state"
 }
 
 function Get-PropertyValue {
@@ -308,13 +351,24 @@ $topPanel.Controls.Add($btnDisconnect)
 $lblStatus           = New-Object System.Windows.Forms.Label
 $lblStatus.Text      = '  Niet verbonden met een tenant'
 $lblStatus.Location  = New-Object System.Drawing.Point(12, 50)
-$lblStatus.Size      = New-Object System.Drawing.Size(680, 26)
-$lblStatus.Anchor    = 'Top,Left,Right'
+$lblStatus.Size      = New-Object System.Drawing.Size(450, 26)
+$lblStatus.Anchor    = 'Top,Left'
 $lblStatus.ForeColor = $clrDanger
 $lblStatus.BackColor = [System.Drawing.Color]::FromArgb(250, 237, 237)
 $lblStatus.TextAlign = 'MiddleLeft'
 $lblStatus.Font      = New-Object System.Drawing.Font('Segoe UI', 9, [System.Drawing.FontStyle]::Bold)
 $topPanel.Controls.Add($lblStatus)
+
+$lblWinTunerStatus           = New-Object System.Windows.Forms.Label
+$lblWinTunerStatus.Text      = '  WinTuner: controleren...'
+$lblWinTunerStatus.Location  = New-Object System.Drawing.Point(470, 50)
+$lblWinTunerStatus.Size      = New-Object System.Drawing.Size(340, 26)
+$lblWinTunerStatus.Anchor    = 'Top,Left'
+$lblWinTunerStatus.ForeColor = $clrTextMuted
+$lblWinTunerStatus.BackColor = [System.Drawing.Color]::FromArgb(245, 245, 245)
+$lblWinTunerStatus.TextAlign = 'MiddleLeft'
+$lblWinTunerStatus.Font      = New-Object System.Drawing.Font('Segoe UI', 9, [System.Drawing.FontStyle]::Bold)
+$topPanel.Controls.Add($lblWinTunerStatus)
 
 $lblFolder           = New-Object System.Windows.Forms.Label
 $lblFolder.Text      = 'Package folder'
@@ -552,6 +606,7 @@ $btnImport.Add_Click({
         Import-Module WinTuner -ErrorAction Stop
         'WinTuner module geladen.'
     }
+    Update-WinTunerStatus
 })
 
 $btnInstallWinTuner.Add_Click({
@@ -818,12 +873,9 @@ $form.Add_Shown({
         Write-Log "PowerShell versie OK: $ver"
     }
 
+    Update-WinTunerStatus
     if (-not (Test-WinTunerModule)) {
-        Write-Log 'WinTuner module NIET gevonden op dit systeem.'
         Invoke-WinTunerInstall
-    }
-    else {
-        Write-Log 'WinTuner module gevonden.'
     }
 })
 
